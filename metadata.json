@@ -1,0 +1,6 @@
+{
+  "name": "GadiFifty",
+  "description": "Sell and buy cars directly with a flat ₹50 seller listing charge, zero commission, and a complete seller dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
