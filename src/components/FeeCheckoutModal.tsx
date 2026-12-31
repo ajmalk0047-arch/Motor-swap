@@ -1,28 +1,32 @@
 import { useState, FormEvent } from 'react';
 import { X, CheckCircle2, ShieldCheck } from 'lucide-react';
-import { CarListing, PaymentMethod } from '../types';
+import { CarListing, PaymentConfig, PaymentMethod } from '../types';
 import { LISTING_FEE_INR, formatINR } from '../lib/format';
 import { CarImage } from './CarImage';
+import { GPayQrCard } from './GPayQrCard';
 
 interface FeeCheckoutModalProps {
   car: CarListing;
+  paymentConfig: PaymentConfig;
   onClose: () => void;
   onConfirmPayment: (car: CarListing, method: PaymentMethod, reference: string, publishNow: boolean) => void;
 }
 
-export function FeeCheckoutModal({ car, onClose, onConfirmPayment }: FeeCheckoutModalProps) {
-  const [gpayId, setGpayId] = useState('ajmal@okaxis');
+export function FeeCheckoutModal({ car, paymentConfig, onClose, onConfirmPayment }: FeeCheckoutModalProps) {
+  const [gpayId, setGpayId] = useState('');
   const [error, setError] = useState('');
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const cleanUpi = gpayId.trim();
-    if (!/^[^\s@]+@[^\s@]+$/.test(cleanUpi)) {
-      setError('Please enter a valid Google Pay UPI ID (e.g. name@okaxis).');
+    const cleanRef = gpayId.trim();
+    const isUpi = /^[^\s@]+@[^\s@]+$/.test(cleanRef);
+    const isUtr = /^[A-Za-z0-9-]{8,30}$/.test(cleanRef);
+    if (!isUpi && !isUtr) {
+      setError('Enter your 12-digit UTR / transaction ID or a valid Google Pay UPI ID (e.g. name@okaxis).');
       return;
     }
     setError('');
-    onConfirmPayment(car, 'Google Pay', cleanUpi, true);
+    onConfirmPayment(car, 'Google Pay', cleanRef, true);
   };
 
   return (
@@ -35,12 +39,12 @@ export function FeeCheckoutModal({ car, onClose, onConfirmPayment }: FeeCheckout
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-[#FFFFFF] dark:bg-[#171A1F] rounded-xl w-full max-w-lg border border-[#E3E2DD] dark:border-[#2A2F37] shadow-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#E3E2DD] dark:border-[#2A2F37] flex items-center justify-between gap-4">
+      <div className="bg-[#FFFFFF] dark:bg-[#171A1F] rounded-xl w-full max-w-xl max-h-[92vh] overflow-y-auto border border-[#E3E2DD] dark:border-[#2A2F37] shadow-xl">
+        <div className="sticky top-0 z-10 bg-[#FFFFFF] dark:bg-[#171A1F] px-6 py-4 border-b border-[#E3E2DD] dark:border-[#2A2F37] flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-[#0F5132] dark:text-[#57C28D]">Seller listing fee</p>
             <h2 id="fee-checkout-title" className="font-display text-lg font-bold text-[#141517] dark:text-[#F2F3F5]">
-              Pay ₹50 via Google Pay
+              Pay ₹50 via Google Pay QR
             </h2>
           </div>
           <button
@@ -58,59 +62,48 @@ export function FeeCheckoutModal({ car, onClose, onConfirmPayment }: FeeCheckout
             <div className="w-20 aspect-[4/3] rounded-lg overflow-hidden bg-[#EFEEEA] dark:bg-[#22262D] shrink-0">
               <CarImage src={car.imageUrl} alt={car.title} className="w-full h-full object-cover" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-xs text-[#6C7078] dark:text-[#8E94A0]">{car.year} · {car.city}</p>
               <p className="font-semibold text-sm text-[#141517] dark:text-[#F2F3F5] truncate">{car.title}</p>
               <p className="font-mono text-sm text-[#52565E] dark:text-[#B1B6C0] tabular-nums">{formatINR(car.price)}</p>
             </div>
-          </div>
-
-          <div className="bg-[#F7F7F5] dark:bg-[#0F1114] border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg p-4 flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-[#141517] dark:text-[#F2F3F5]">Flat Listing Charge</p>
-              <p className="text-xs text-[#6C7078] dark:text-[#8E94A0]">Zero commission on final sale</p>
-            </div>
-            <p className="font-mono text-xl font-semibold text-[#141517] dark:text-[#F2F3F5] tabular-nums">
+            <p className="font-mono text-xl font-semibold text-[#141517] dark:text-[#F2F3F5] tabular-nums shrink-0">
               {formatINR(LISTING_FEE_INR, true)}
             </p>
           </div>
 
-          <div className="flex items-center justify-between border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#171A1F] rounded-xl px-4 py-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-[#E8F1EC] dark:bg-[#143024] text-[#0F5132] dark:text-[#57C28D] flex items-center justify-center font-display font-bold text-sm shrink-0">
-                G
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-[#141517] dark:text-[#F2F3F5]">Google Pay</p>
-                <p className="text-xs text-[#6C7078] dark:text-[#8E94A0]">Only accepted payment method</p>
-              </div>
-            </div>
-            <span className="text-xs font-semibold text-[#0F5132] dark:text-[#57C28D]">Active</span>
-          </div>
+          <GPayQrCard
+            paymentConfig={paymentConfig}
+            amount={LISTING_FEE_INR}
+            note={`Motor Swap ${car.title}`}
+            compact
+          />
 
           <div>
-            <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">Google Pay UPI ID</label>
+            <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">
+              Google Pay UTR / Transaction ID (or Payer UPI ID)
+            </label>
             <input
               type="text"
               value={gpayId}
               onChange={(e) => setGpayId(e.target.value)}
-              placeholder="name@okaxis"
+              placeholder="e.g. 436512345678 or name@okaxis"
               required
               className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#171A1F] rounded-lg font-mono text-[#141517] dark:text-[#F2F3F5]"
             />
             <p className="mt-1 text-xs text-[#6C7078] dark:text-[#8E94A0]">
-              Use your GPay handle (@okaxis, @okicici, @oksbi, @okhdfcbank).
+              Enter the reference from your Google Pay receipt after scanning the QR code.
             </p>
           </div>
 
-          <p className="flex items-center gap-2 text-xs text-[#0F5132] dark:text-[#57C28D] font-medium">
+          <p className="flex items-center gap-2 text-xs text-[#8A5300] dark:text-[#F5B94C] font-medium">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
-            Your car goes live on Browse Cars immediately after payment.
+            After you submit, your listing enters Pending Review and goes live only when the admin approves it.
           </p>
 
           <p className="flex items-center gap-2 text-xs text-[#6C7078] dark:text-[#8E94A0]">
             <ShieldCheck className="w-4 h-4 text-[#0F5132] dark:text-[#57C28D] shrink-0" />
-            Simulated Google Pay checkout for preview — no real charge is made.
+            Scan the QR code with Google Pay to pay ₹50, then enter your transaction ID below so the admin can verify it.
           </p>
 
           {error && <p className="text-xs font-medium text-[#B42318] dark:text-[#F97066]">{error}</p>}
@@ -128,7 +121,7 @@ export function FeeCheckoutModal({ car, onClose, onConfirmPayment }: FeeCheckout
               className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0F5132] rounded-lg hover:bg-[#0B3D25] dark:bg-[#177245] dark:hover:bg-[#1D8753] transition-colors cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Pay ₹50 with Google Pay
+              Submit Payment Proof
             </button>
           </div>
         </form>

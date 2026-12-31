@@ -15,7 +15,7 @@ export const SEED_DATA: AppDataState = {
       idProofLast4: '482K',
       passwordSalt: 'ms_salt_ajmal',
       passwordHash: verifySyncOrSeedHash('Seller@123', 'ms_salt_ajmal'),
-      role: 'seller',
+      role: 'admin',
       status: 'active',
       createdAt: '2026-11-18T08:00:00.000Z',
     },
@@ -294,4 +294,8 @@ export const SEED_DATA: AppDataState = {
       createdAt: '2026-12-30T14:25:00.000Z',
     },
   ],
+  paymentConfig: {
+    upiId: 'ajmalk0047@oksbi',
+    payeeName: 'Ajmal K',
+  },
 };

@@ -1,14 +1,13 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Loader2, LocateFixed, MapPin, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft, MapPin, Search, SlidersHorizontal, X } from 'lucide-react';
 import { BodyType, CarListing, FuelType, TransmissionType } from '../types';
-import { INDIAN_CITIES, formatINR, formatNumberIN } from '../lib/format';
+import { formatINR, formatNumberIN } from '../lib/format';
 import {
-  GeoCoords,
-  findNearestCity,
-  formatDistanceKm,
-  getCityCoords,
-  haversineDistanceKm,
-} from '../lib/geo';
+  ALL_INDIA_STATES,
+  INDIA_STATES_AND_DISTRICTS,
+  getStateForLocation,
+  normalizeToDistrict,
+} from '../lib/indiaDistricts';
 import { CarImage } from './CarImage';
 
 interface CarsPageProps {
@@ -19,8 +18,7 @@ interface CarsPageProps {
   onBackHome: () => void;
 }
 
-type SortOption = 'newest' | 'nearest' | 'price_asc' | 'price_desc' | 'mileage_asc';
-type RadiusOption = 'exact' | 'any' | '50' | '150' | '350' | '600' | '1000';
+type SortOption = 'newest' | 'price_asc' | 'price_desc' | 'mileage_asc';
 
 const BODY_FILTERS: ('All' | BodyType)[] = ['All', 'SUV', 'Sedan', 'Hatchback', 'MPV'];
 const FUEL_FILTERS: ('All' | FuelType)[] = ['All', 'Petrol', 'Hybrid', 'Diesel', 'Electric', 'CNG'];
@@ -64,11 +62,8 @@ export function CarsPage({
   const [selectedMaxPrice, setSelectedMaxPrice] = useState('All');
   const [selectedMinYear, setSelectedMinYear] = useState('All');
   const [selectedOwnership, setSelectedOwnership] = useState<'All' | '1st Owner' | '2nd Owner' | '3rd Owner'>('All');
-  const [selectedCity, setSelectedCity] = useState('All');
-  const [radiusKm, setRadiusKm] = useState<RadiusOption>('exact');
-  const [userLocation, setUserLocation] = useState<{ coords: GeoCoords; label: string } | null>(null);
-  const [isLocating, setIsLocating] = useState(false);
-  const [locationError, setLocationError] = useState('');
+  const [selectedState, setSelectedState] = useState('All');
+  const [selectedDistrict, setSelectedDistrict] = useState('All');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
 
   const activeListings = useMemo(
@@ -89,100 +84,41 @@ export function CarsPage({
     return Array.from(new Set(source.map((car) => car.model))).sort((a, b) => a.localeCompare(b));
   }, [activeListings, selectedMake]);
 
-  const cityCounts = useMemo(() => {
+  const districtCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const car of activeListings) {
-      counts[car.city] = (counts[car.city] || 0) + 1;
+      const district = normalizeToDistrict(car.city);
+      counts[district] = (counts[district] || 0) + 1;
     }
     return counts;
   }, [activeListings]);
 
-  const availableCities = useMemo(() => {
-    const set = new Set([...activeListings.map((car) => car.city), ...INDIAN_CITIES]);
-    return Array.from(set).sort((a, b) => {
-      const diff = (cityCounts[b] || 0) - (cityCounts[a] || 0);
-      return diff !== 0 ? diff : a.localeCompare(b);
-    });
-  }, [activeListings, cityCounts]);
-
-  const referenceLocation = useMemo(() => {
-    if (userLocation) return userLocation;
-    if (selectedCity !== 'All') {
-      const coords = getCityCoords(selectedCity);
-      if (coords) return { coords, label: selectedCity };
-    }
-    return null;
-  }, [userLocation, selectedCity]);
-
-  const distanceByCarId = useMemo(() => {
-    const map: Record<string, number> = {};
-    if (!referenceLocation) return map;
+  const stateCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
     for (const car of activeListings) {
-      const carCoords = getCityCoords(car.city);
-      if (carCoords) {
-        map[car.id] = haversineDistanceKm(referenceLocation.coords, carCoords);
-      }
+      const state = getStateForLocation(car.city);
+      if (state) counts[state] = (counts[state] || 0) + 1;
     }
-    return map;
-  }, [activeListings, referenceLocation]);
+    return counts;
+  }, [activeListings]);
 
-  const handleUseMyLocation = () => {
-    if (!('geolocation' in navigator)) {
-      setLocationError('Location detection is not supported in this browser. Choose a city manually.');
-      return;
-    }
+  const visibleStateGroups = useMemo(() => {
+    if (selectedState === 'All') return INDIA_STATES_AND_DISTRICTS;
+    return INDIA_STATES_AND_DISTRICTS.filter((g) => g.state === selectedState);
+  }, [selectedState]);
 
-    setLocationError('');
-    setIsLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const coords: GeoCoords = {
-          lat: position.coords.latitude,
-          lng: position.coords.longitude,
-        };
-        const nearest = findNearestCity(coords);
-        setUserLocation({ coords, label: nearest.city });
-        setSelectedCity('All');
-        setRadiusKm('any');
-        setSortBy('nearest');
-        setIsLocating(false);
-      },
-      (err) => {
-        setIsLocating(false);
-        if (err.code === err.PERMISSION_DENIED) {
-          setLocationError('Location access was blocked. Pick a city from the dropdown instead.');
-        } else {
-          setLocationError('Could not detect your location right now. Pick a city manually.');
-        }
-      },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
-    );
-  };
-
-  const handleSelectCity = (city: string) => {
-    setLocationError('');
-    setSelectedCity(city);
-    setUserLocation(null);
-    if (city === 'All') {
-      setRadiusKm('any');
-      if (sortBy === 'nearest') setSortBy('newest');
-    } else {
-      setRadiusKm('exact');
-    }
+  const handleSelectState = (state: string) => {
+    setSelectedState(state);
+    setSelectedDistrict('All');
   };
 
   const handleClearLocation = () => {
-    setUserLocation(null);
-    setSelectedCity('All');
-    setRadiusKm('any');
-    setLocationError('');
-    if (sortBy === 'nearest') setSortBy('newest');
+    setSelectedState('All');
+    setSelectedDistrict('All');
   };
 
   const filteredCars = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    const numericRadius =
-      radiusKm !== 'exact' && radiusKm !== 'any' ? Number(radiusKm) : null;
 
     const list = activeListings.filter((car) => {
       if (selectedBody !== 'All' && car.bodyType !== selectedBody) return false;
@@ -194,22 +130,16 @@ export function CarsPage({
       if (selectedMinYear !== 'All' && car.year < Number(selectedMinYear)) return false;
       if (selectedOwnership !== 'All' && car.ownership !== selectedOwnership) return false;
 
-      if (userLocation) {
-        if (numericRadius !== null) {
-          const dist = distanceByCarId[car.id];
-          if (dist === undefined || dist > numericRadius) return false;
-        }
-      } else if (selectedCity !== 'All') {
-        if (radiusKm === 'exact') {
-          if (car.city !== selectedCity) return false;
-        } else if (numericRadius !== null) {
-          const dist = distanceByCarId[car.id];
-          if (dist === undefined || dist > numericRadius) return false;
-        }
+      const carDistrict = normalizeToDistrict(car.city);
+      const carState = getStateForLocation(car.city);
+
+      if (selectedState !== 'All' && carState !== selectedState) return false;
+      if (selectedDistrict !== 'All' && carDistrict.toLowerCase() !== selectedDistrict.toLowerCase()) {
+        return false;
       }
 
       if (query) {
-        const hay = `${car.title} ${car.make} ${car.model} ${car.city} ${car.fuel} ${car.bodyType} ${car.transmission} ${car.ownership}`.toLowerCase();
+        const hay = `${car.title} ${car.make} ${car.model} ${car.city} ${carDistrict} ${carState || ''} ${car.fuel} ${car.bodyType} ${car.transmission} ${car.ownership}`.toLowerCase();
         return hay.includes(query);
       }
       return true;
@@ -217,11 +147,6 @@ export function CarsPage({
 
     return [...list].sort((a, b) => {
       switch (sortBy) {
-        case 'nearest': {
-          const da = distanceByCarId[a.id] ?? Number.POSITIVE_INFINITY;
-          const db = distanceByCarId[b.id] ?? Number.POSITIVE_INFINITY;
-          return da - db;
-        }
         case 'price_asc':
           return a.price - b.price;
         case 'price_desc':
@@ -244,10 +169,8 @@ export function CarsPage({
     selectedMaxPrice,
     selectedMinYear,
     selectedOwnership,
-    selectedCity,
-    radiusKm,
-    userLocation,
-    distanceByCarId,
+    selectedState,
+    selectedDistrict,
     sortBy,
   ]);
 
@@ -261,14 +184,12 @@ export function CarsPage({
     setSelectedMaxPrice('All');
     setSelectedMinYear('All');
     setSelectedOwnership('All');
-    setSelectedCity('All');
-    setUserLocation(null);
-    setRadiusKm('exact');
-    setLocationError('');
+    setSelectedState('All');
+    setSelectedDistrict('All');
     setSortBy('newest');
   };
 
-  const hasActiveLocation = Boolean(userLocation) || selectedCity !== 'All';
+  const hasActiveLocation = selectedState !== 'All' || selectedDistrict !== 'All';
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     selectedBody !== 'All' ||
@@ -283,8 +204,8 @@ export function CarsPage({
 
   return (
     <div className="max-w-[1200px] mx-auto px-6 lg:px-8 py-6 lg:py-8">
-      {/* Compact Top Bar: Back + Count on Left, Location Filter on Right */}
-      <div className="pb-5 border-b border-[#E3E2DD] dark:border-[#2A2F37] space-y-2.5">
+      {/* Compact Top Bar: Back + Count on Left, State & All India Districts Filter on Right */}
+      <div className="pb-5 border-b border-[#E3E2DD] dark:border-[#2A2F37]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-4">
             <button
@@ -301,65 +222,48 @@ export function CarsPage({
           </div>
 
           <div className="flex flex-wrap items-center sm:justify-end gap-2">
+            <select
+              value={selectedState}
+              onChange={(e) => handleSelectState(e.target.value)}
+              aria-label="Filter by state or union territory"
+              className="px-3 py-1.5 text-xs sm:text-sm bg-[#FFFFFF] dark:bg-[#171A1F] border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5] cursor-pointer max-w-[200px]"
+            >
+              <option value="All">All States / UTs</option>
+              {ALL_INDIA_STATES.map((state) => {
+                const count = stateCounts[state] || 0;
+                return (
+                  <option key={state} value={state}>
+                    {count > 0 ? `${state} (${count})` : state}
+                  </option>
+                );
+              })}
+            </select>
+
             <div className="relative inline-flex items-center">
               <MapPin className="w-3.5 h-3.5 text-[#0F5132] dark:text-[#57C28D] absolute left-2.5 pointer-events-none" />
               <select
-                value={userLocation ? '__gps__' : selectedCity}
-                onChange={(e) => {
-                  if (e.target.value !== '__gps__') {
-                    handleSelectCity(e.target.value);
-                  }
-                }}
-                aria-label="Filter by city location"
-                className="pl-8 pr-3 py-1.5 text-xs sm:text-sm bg-[#FFFFFF] dark:bg-[#171A1F] border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5] cursor-pointer min-w-[150px]"
+                value={selectedDistrict}
+                onChange={(e) => setSelectedDistrict(e.target.value)}
+                aria-label="Filter by district in India"
+                className="pl-8 pr-3 py-1.5 text-xs sm:text-sm bg-[#FFFFFF] dark:bg-[#171A1F] border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5] cursor-pointer min-w-[180px] max-w-[240px]"
               >
-                {userLocation && (
-                  <option value="__gps__">Near {userLocation.label} (GPS)</option>
-                )}
-                <option value="All">All Locations ({activeListings.length})</option>
-                {availableCities.map((city) => (
-                  <option key={city} value={city}>
-                    {city} ({cityCounts[city] || 0})
-                  </option>
+                <option value="All">
+                  {selectedState === 'All' ? 'All Districts (India)' : `All Districts (${selectedState})`}
+                </option>
+                {visibleStateGroups.map((group) => (
+                  <optgroup key={group.state} label={group.state}>
+                    {group.districts.map((district) => {
+                      const count = districtCounts[district] || 0;
+                      return (
+                        <option key={`${group.state}-${district}`} value={district}>
+                          {count > 0 ? `${district} (${count})` : district}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
                 ))}
               </select>
             </div>
-
-            {hasActiveLocation && (
-              <select
-                value={radiusKm}
-                onChange={(e) => setRadiusKm(e.target.value as RadiusOption)}
-                aria-label="Filter by distance radius"
-                className="px-2.5 py-1.5 text-xs sm:text-sm bg-[#FFFFFF] dark:bg-[#171A1F] border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5] cursor-pointer"
-              >
-                {!userLocation && <option value="exact">Exact city</option>}
-                <option value="any">Any distance</option>
-                <option value="50">Within 50 km</option>
-                <option value="150">Within 150 km</option>
-                <option value="350">Within 350 km</option>
-                <option value="600">Within 600 km</option>
-                <option value="1000">Within 1,000 km</option>
-              </select>
-            )}
-
-            <button
-              type="button"
-              onClick={handleUseMyLocation}
-              disabled={isLocating}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-[#0F5132] dark:text-[#57C28D] bg-[#E8F1EC] dark:bg-[#143024] border border-[#0F5132]/25 dark:border-[#57C28D]/25 rounded-lg hover:bg-[#D8EAE0] dark:hover:bg-[#1B3E2E] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {isLocating ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Locating...
-                </>
-              ) : (
-                <>
-                  <LocateFixed className="w-3.5 h-3.5" />
-                  Near Me
-                </>
-              )}
-            </button>
 
             {hasActiveLocation && (
               <button
@@ -374,17 +278,6 @@ export function CarsPage({
             )}
           </div>
         </div>
-
-        {locationError && (
-          <p className="text-xs font-medium text-[#B42318] dark:text-[#F97066] sm:text-right">
-            {locationError}
-          </p>
-        )}
-        {!locationError && userLocation && (
-          <p className="text-xs text-[#52565E] dark:text-[#B1B6C0] sm:text-right">
-            Nearest city: <strong className="text-[#141517] dark:text-[#F2F3F5]">{userLocation.label}</strong>
-          </p>
-        )}
       </div>
 
       {/* Filter Toolbar */}
@@ -420,7 +313,7 @@ export function CarsPage({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search make, model, or city"
+                placeholder="Search make, model, or district"
                 className="w-full pl-9 pr-3 py-2 text-sm bg-[#FFFFFF] dark:bg-[#171A1F] border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5] placeholder:text-[#6C7078] dark:placeholder:text-[#787F8C] focus:border-[#0F5132] dark:focus:border-[#57C28D]"
               />
             </label>
@@ -434,7 +327,6 @@ export function CarsPage({
                 className="px-3 py-2 text-sm bg-[#FFFFFF] dark:bg-[#171A1F] border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5] cursor-pointer"
               >
                 <option value="newest">Newest</option>
-                {referenceLocation && <option value="nearest">Nearest First</option>}
                 <option value="price_asc">Price: Low to High</option>
                 <option value="price_desc">Price: High to Low</option>
                 <option value="mileage_asc">Lowest Mileage</option>
@@ -565,7 +457,7 @@ export function CarsPage({
             No matching cars found
           </h2>
           <p className="mt-2 text-sm text-[#52565E] dark:text-[#B1B6C0]">
-            Try adjusting your make, model, fuel, transmission, price, year, or location filters.
+            Try adjusting your state, district, make, model, fuel, transmission, price, or year filters.
           </p>
           {hasActiveFilters && (
             <button
@@ -602,17 +494,9 @@ export function CarsPage({
                 />
               </div>
               <div className="p-5 flex-1 flex flex-col">
-                <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#6C7078] dark:text-[#8E94A0] tracking-wide">
-                  <p className="truncate">
-                    {car.year} · {car.bodyType} · {car.city}
-                  </p>
-                  {referenceLocation && distanceByCarId[car.id] !== undefined && (
-                    <span className="inline-flex items-center gap-1 text-[#0F5132] dark:text-[#57C28D] font-mono tabular-nums shrink-0">
-                      <MapPin className="w-3 h-3" />
-                      {formatDistanceKm(distanceByCarId[car.id])}
-                    </span>
-                  )}
-                </div>
+                <p className="text-xs font-medium text-[#6C7078] dark:text-[#8E94A0] tracking-wide truncate">
+                  {car.year} · {car.bodyType} · {car.city}
+                </p>
                 <h2 className="mt-1.5 font-display text-lg font-semibold text-[#141517] dark:text-[#F2F3F5] leading-snug group-hover:text-[#0F5132] dark:group-hover:text-[#6FD1A0] transition-colors">
                   {car.title}
                 </h2>

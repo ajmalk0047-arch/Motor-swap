@@ -4,20 +4,20 @@ import {
   BodyType,
   CarListing,
   FuelType,
+  PaymentConfig,
   PaymentMethod,
   SellerAccount,
   TransmissionType,
 } from '../types';
 import {
-  CAR_PHOTO_PRESETS,
   CURRENT_SELLER_NAME,
-  CURRENT_SELLER_PHONE,
-  INDIAN_CITIES,
   LISTING_FEE_INR,
   formatINR,
 } from '../lib/format';
+import { INDIA_STATES_AND_DISTRICTS, normalizeToDistrict } from '../lib/indiaDistricts';
 import { CarImage } from './CarImage';
 import { PhotoEditorModal } from './PhotoEditorModal';
+import { GPayQrCard } from './GPayQrCard';
 import {
   CompressionResult,
   formatFileSize,
@@ -46,6 +46,7 @@ interface CarFormPayload {
 
 interface PostCarModalProps {
   currentSeller: SellerAccount;
+  paymentConfig: PaymentConfig;
   editingCar?: CarListing | null;
   onClose: () => void;
   onSaveEdit: (carId: string, data: CarFormPayload) => void;
@@ -57,6 +58,7 @@ interface PostCarModalProps {
 
 export function PostCarModal({
   currentSeller,
+  paymentConfig,
   editingCar,
   onClose,
   onSaveEdit,
@@ -77,16 +79,18 @@ export function PostCarModal({
   const [ownership, setOwnership] = useState<'1st Owner' | '2nd Owner' | '3rd Owner'>(
     editingCar?.ownership ?? '1st Owner'
   );
-  const [city, setCity] = useState(editingCar?.city ?? currentSeller.city ?? 'Bengaluru');
+  const [city, setCity] = useState(
+    normalizeToDistrict(editingCar?.city ?? currentSeller.city ?? 'Bengaluru Urban')
+  );
   const [registrationCode, setRegistrationCode] = useState(editingCar?.registrationCode ?? 'KA-01');
   const [color, setColor] = useState(editingCar?.color ?? 'Pearl White');
   const [insuranceValidTill, setInsuranceValidTill] = useState(
     editingCar?.insuranceValidTill ?? 'Dec 2027'
   );
   const [description, setDescription] = useState(editingCar?.description ?? '');
-  const [imageUrl, setImageUrl] = useState(editingCar?.imageUrl ?? CAR_PHOTO_PRESETS[0].url);
+  const [imageUrl, setImageUrl] = useState(editingCar?.imageUrl ?? '');
   const [sellerName, setSellerName] = useState(editingCar?.sellerName ?? currentSeller.fullName);
-  const [sellerPhone, setSellerPhone] = useState(editingCar?.sellerPhone ?? currentSeller.phone);
+  const [sellerPhone, setSellerPhone] = useState(editingCar?.sellerPhone ?? '');
   const [error, setError] = useState('');
   const [compressionInfo, setCompressionInfo] = useState<CompressionResult | null>(null);
   const [editorSource, setEditorSource] = useState<{
@@ -95,6 +99,13 @@ export function PostCarModal({
     isObjectUrl: boolean;
   } | null>(null);
   const editorObjectUrlRef = useRef<string | null>(null);
+  const modalScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (modalScrollRef.current) {
+      modalScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [step]);
 
   useEffect(() => {
     return () => {
@@ -113,8 +124,8 @@ export function PostCarModal({
     setEditorSource(null);
   };
 
-  // Checkout state for ₹50 fee (Google Pay only)
-  const [gpayId, setGpayId] = useState(`${currentSeller.email.split('@')[0] || 'seller'}@okaxis`);
+  // Checkout state for ₹50 fee (Google Pay QR)
+  const [gpayId, setGpayId] = useState('');
 
   const buildPayload = (): CarFormPayload => ({
     make: make.trim(),
@@ -136,10 +147,14 @@ export function PostCarModal({
       `Well-maintained ${year} ${make.trim()} ${model.trim()} available for direct inspection in ${city}.`,
     imageUrl,
     sellerName: sellerName.trim() || currentSeller.fullName || CURRENT_SELLER_NAME,
-    sellerPhone: sellerPhone.trim() || currentSeller.phone || CURRENT_SELLER_PHONE,
+    sellerPhone: sellerPhone.trim(),
   });
 
   const validateDetails = (): boolean => {
+    if (!imageUrl) {
+      setError('Please upload a real photo of your car from your device before continuing.');
+      return false;
+    }
     if (!make.trim() || !model.trim()) {
       setError('Please enter both car make and model.');
       return false;
@@ -159,8 +174,8 @@ export function PostCarModal({
       setError('Please enter a valid odometer reading in km.');
       return false;
     }
-    if (!sellerPhone.trim()) {
-      setError('Please enter a contact phone number for buyers.');
+    if (sellerPhone.replace(/\D/g, '').length < 10) {
+      setError('Please enter a valid 10-digit contact phone number for buyers.');
       return false;
     }
     setError('');
@@ -217,15 +232,17 @@ export function PostCarModal({
 
   const handlePayAndSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const cleanUpi = gpayId.trim();
-    if (!/^[^\s@]+@[^\s@]+$/.test(cleanUpi)) {
-      setError('Please enter a valid Google Pay UPI ID (for example, name@okaxis).');
+    const cleanRef = gpayId.trim();
+    const isUpi = /^[^\s@]+@[^\s@]+$/.test(cleanRef);
+    const isUtr = /^[A-Za-z0-9-]{8,30}$/.test(cleanRef);
+    if (!isUpi && !isUtr) {
+      setError('Enter your 12-digit UTR / transaction ID or a valid Google Pay UPI ID (e.g. name@okaxis).');
       return;
     }
     setError('');
     onCreateListing(buildPayload(), {
       paymentMethod: 'Google Pay',
-      paymentReference: cleanUpi,
+      paymentReference: cleanRef,
       publishImmediately: true,
     });
   };
@@ -240,7 +257,10 @@ export function PostCarModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-[#FFFFFF] dark:bg-[#171A1F] rounded-xl w-full max-w-3xl max-h-[92vh] overflow-y-auto border border-[#E3E2DD] dark:border-[#2A2F37] shadow-xl">
+      <div
+        ref={modalScrollRef}
+        className="bg-[#FFFFFF] dark:bg-[#171A1F] rounded-xl w-full max-w-3xl max-h-[92vh] overflow-y-auto border border-[#E3E2DD] dark:border-[#2A2F37] shadow-xl"
+      >
         {/* Modal Header */}
         <div className="sticky top-0 z-10 bg-[#FFFFFF] dark:bg-[#171A1F] border-b border-[#E3E2DD] dark:border-[#2A2F37] px-6 py-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -263,10 +283,14 @@ export function PostCarModal({
                   ? 'No extra fee to edit'
                   : step === 'details'
                     ? 'Step 1 of 2 · Car Details'
-                    : 'Step 2 of 2 · ₹50 Payment Required to Post'}
+                    : 'Step 2 of 2 · Payment Portal — Scan ₹50 Google Pay QR'}
               </p>
               <h2 id="post-car-title" className="font-display text-xl font-bold text-[#141517] dark:text-[#F2F3F5] truncate">
-                {isEditing ? `Edit ${editingCar?.title}` : 'List Your Car'}
+                {isEditing
+                  ? `Edit ${editingCar?.title}`
+                  : step === 'checkout'
+                    ? 'Pay ₹50 Listing Fee'
+                    : 'List Your Car'}
               </h2>
             </div>
           </div>
@@ -283,44 +307,21 @@ export function PostCarModal({
 
         {step === 'details' ? (
           <form onSubmit={handleDetailsSubmit} className="p-6 space-y-6">
-            {/* Photo Selection */}
+            {/* Photo Upload (No demo photos) */}
             <div>
               <label className="block text-sm font-semibold text-[#141517] dark:text-[#F2F3F5] mb-2">
-                Vehicle Photo
+                Vehicle Photo *
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-                <div className="sm:col-span-5 aspect-[4/3] rounded-lg overflow-hidden bg-[#EFEEEA] dark:bg-[#22262D] border border-[#E3E2DD] dark:border-[#2A2F37]">
-                  <CarImage src={imageUrl} alt="Selected vehicle preview" className="w-full h-full object-cover" />
-                </div>
-                <div className="sm:col-span-7 space-y-3">
-                  <div className="grid grid-cols-5 gap-2">
-                    {CAR_PHOTO_PRESETS.map((preset) => (
-                      <button
-                        key={preset.url}
-                        type="button"
-                        onClick={() => {
-                          setImageUrl(preset.url);
-                          setCompressionInfo(null);
-                          setError('');
-                        }}
-                        title={preset.label}
-                        className={`aspect-[4/3] rounded-md overflow-hidden border-2 transition-colors cursor-pointer ${
-                          imageUrl === preset.url ? 'border-[#0F5132]' : 'border-transparent hover:border-[#C9C7C0] dark:hover:border-[#4A525F]'
-                        }`}
-                      >
-                        <img
-                          src={preset.url}
-                          alt={preset.label}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-[#141517] dark:text-[#F2F3F5] border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg transition-colors hover:bg-[#EFEEEA] dark:hover:bg-[#262B33] cursor-pointer">
-                      <Upload className="w-3.5 h-3.5" />
-                      Upload Photo from Device
+                <div className="sm:col-span-5 aspect-[4/3] rounded-lg overflow-hidden bg-[#F7F7F5] dark:bg-[#0F1114] border border-dashed border-[#C9C7C0] dark:border-[#3A414E] flex items-center justify-center">
+                  {imageUrl ? (
+                    <CarImage src={imageUrl} alt="Uploaded vehicle preview" className="w-full h-full object-cover" />
+                  ) : (
+                    <label className="flex flex-col items-center justify-center gap-2 p-4 text-center cursor-pointer w-full h-full hover:bg-[#EFEEEA]/60 dark:hover:bg-[#1E2228] transition-colors">
+                      <Upload className="w-6 h-6 text-[#6C7078] dark:text-[#8E94A0]" />
+                      <span className="text-xs font-medium text-[#52565E] dark:text-[#B1B6C0]">
+                        Click to upload your car photo
+                      </span>
                       <input
                         type="file"
                         accept="image/*"
@@ -328,14 +329,30 @@ export function PostCarModal({
                         className="hidden"
                       />
                     </label>
-                    <button
-                      type="button"
-                      onClick={handleOpenCurrentPhotoEditor}
-                      className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-[#0F5132] dark:text-[#57C28D] border border-[#0F5132]/30 dark:border-[#57C28D]/30 rounded-lg transition-colors hover:bg-[#E8F1EC] dark:hover:bg-[#143024] cursor-pointer"
-                    >
-                      <Crop className="w-3.5 h-3.5" />
-                      Crop / Adjust Photo
-                    </button>
+                  )}
+                </div>
+                <div className="sm:col-span-7 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#141517] hover:bg-[#2A2C30] dark:bg-[#F2F3F5] dark:text-[#0F1114] dark:hover:bg-[#DFE2E7] rounded-lg transition-colors cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      {imageUrl ? 'Replace Car Photo' : 'Upload Photo from Device'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handlePhotoUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    {imageUrl && (
+                      <button
+                        type="button"
+                        onClick={handleOpenCurrentPhotoEditor}
+                        className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-[#0F5132] dark:text-[#57C28D] border border-[#0F5132]/30 dark:border-[#57C28D]/30 rounded-lg transition-colors hover:bg-[#E8F1EC] dark:hover:bg-[#143024] cursor-pointer"
+                      >
+                        <Crop className="w-3.5 h-3.5" />
+                        Crop / Adjust Photo
+                      </button>
+                    )}
                   </div>
                   {compressionInfo ? (
                     <p className="text-xs font-medium text-[#0F5132] dark:text-[#57C28D] font-mono tabular-nums">
@@ -346,7 +363,7 @@ export function PostCarModal({
                     </p>
                   ) : (
                     <p className="text-xs text-[#6C7078] dark:text-[#8E94A0]">
-                      Upload any car photo to crop, rotate, and adjust lighting — automatically compressed to 20 KB or less.
+                      Upload a real photo of your car (JPG, PNG, or WebP). You can crop, rotate, and adjust lighting — automatically compressed to 20 KB or less.
                     </p>
                   )}
                 </div>
@@ -485,14 +502,20 @@ export function PostCarModal({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div>
-                <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">City</label>
+                <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">District</label>
                 <select
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg bg-[#FFFFFF] dark:bg-[#171A1F] text-[#141517] dark:text-[#F2F3F5]"
                 >
-                  {INDIAN_CITIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                  {INDIA_STATES_AND_DISTRICTS.map((group) => (
+                    <optgroup key={group.state} label={group.state}>
+                      {group.districts.map((district) => (
+                        <option key={`${group.state}-${district}`} value={district}>
+                          {district}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
@@ -543,6 +566,7 @@ export function PostCarModal({
                   type="tel"
                   value={sellerPhone}
                   onChange={(e) => setSellerPhone(e.target.value)}
+                  placeholder="Enter your 10-digit mobile number"
                   required
                   className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
                 />
@@ -587,79 +611,81 @@ export function PostCarModal({
             )}
           </form>
         ) : (
-          <form onSubmit={handlePayAndSubmit} className="p-6 space-y-6">
-            {/* Listing Summary */}
-            <div className="flex items-center gap-4 pb-5 border-b border-[#E3E2DD] dark:border-[#2A2F37]">
-              <div className="w-24 aspect-[4/3] rounded-lg overflow-hidden bg-[#EFEEEA] dark:bg-[#22262D] shrink-0">
-                <CarImage src={imageUrl} alt="Car summary" className="w-full h-full object-cover" />
+          <form onSubmit={handlePayAndSubmit} className="p-6 space-y-5">
+            {/* Compact Listing & Fee Header */}
+            <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#E3E2DD] dark:border-[#2A2F37]">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-20 aspect-[4/3] rounded-lg overflow-hidden bg-[#EFEEEA] dark:bg-[#22262D] shrink-0">
+                  <CarImage src={imageUrl} alt="Car summary" className="w-full h-full object-cover" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs text-[#6C7078] dark:text-[#8E94A0] truncate">{year} · {bodyType} · {city}</p>
+                  <h3 className="font-display text-base font-bold text-[#141517] dark:text-[#F2F3F5] truncate">
+                    {make} {model} {variant}
+                  </h3>
+                  <p className="font-mono text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] tabular-nums">
+                    Asking {formatINR(Number(price) || 0)} · ₹0 sale commission
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="text-xs text-[#6C7078] dark:text-[#8E94A0]">{year} · {bodyType} · {city}</p>
-                <h3 className="font-display text-lg font-bold text-[#141517] dark:text-[#F2F3F5] truncate">
-                  {make} {model} {variant}
-                </h3>
-                <p className="font-mono text-sm font-semibold text-[#141517] dark:text-[#F2F3F5] tabular-nums">
-                  {formatINR(Number(price) || 0)}
+              <div className="text-right shrink-0">
+                <p className="text-[11px] font-medium text-[#6C7078] dark:text-[#8E94A0]">Listing Fee</p>
+                <p className="font-mono text-xl font-bold text-[#0F5132] dark:text-[#57C28D] tabular-nums">
+                  {formatINR(LISTING_FEE_INR, true)}
                 </p>
               </div>
             </div>
 
-            {/* Fee Breakdown */}
-            <div className="bg-[#F7F7F5] dark:bg-[#0F1114] border border-[#E3E2DD] dark:border-[#2A2F37] rounded-xl p-5 space-y-2.5">
-              <div className="flex items-center justify-between text-sm text-[#52565E] dark:text-[#B1B6C0]">
-                <span>Seller ad listing charge (flat)</span>
-                <span className="font-mono tabular-nums text-[#141517] dark:text-[#F2F3F5]">{formatINR(LISTING_FEE_INR, true)}</span>
+            {/* Google Pay QR Code — immediately visible at the top of Step 2 */}
+            <GPayQrCard
+              paymentConfig={paymentConfig}
+              amount={LISTING_FEE_INR}
+              note={`Motor Swap ${make} ${model}`.trim()}
+            />
+
+            {/* Quick 3-step instructions */}
+            <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+              <div className="rounded-lg bg-[#F7F7F5] dark:bg-[#0F1114] border border-[#E3E2DD] dark:border-[#2A2F37] px-2 py-2">
+                <p className="font-semibold text-[#141517] dark:text-[#F2F3F5]">1. Scan &amp; Pay</p>
+                <p className="text-[#6C7078] dark:text-[#8E94A0]">Pay ₹50 via GPay QR</p>
               </div>
-              <div className="flex items-center justify-between text-sm text-[#52565E] dark:text-[#B1B6C0]">
-                <span>Commission on final car sale</span>
-                <span className="font-mono tabular-nums text-[#0F5132] dark:text-[#57C28D]">₹0.00</span>
+              <div className="rounded-lg bg-[#F7F7F5] dark:bg-[#0F1114] border border-[#E3E2DD] dark:border-[#2A2F37] px-2 py-2">
+                <p className="font-semibold text-[#141517] dark:text-[#F2F3F5]">2. Enter UTR</p>
+                <p className="text-[#6C7078] dark:text-[#8E94A0]">Paste transaction ID</p>
               </div>
-              <div className="pt-3 mt-1 border-t border-[#E3E2DD] dark:border-[#2A2F37] flex items-center justify-between font-semibold text-[#141517] dark:text-[#F2F3F5]">
-                <span>Total Payable Now</span>
-                <span className="font-mono text-xl tabular-nums">{formatINR(LISTING_FEE_INR, true)}</span>
+              <div className="rounded-lg bg-[#F7F7F5] dark:bg-[#0F1114] border border-[#E3E2DD] dark:border-[#2A2F37] px-2 py-2">
+                <p className="font-semibold text-[#141517] dark:text-[#F2F3F5]">3. Admin Approval</p>
+                <p className="text-[#6C7078] dark:text-[#8E94A0]">Goes live once accepted</p>
               </div>
             </div>
 
-            {/* Google Pay Only */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#171A1F] rounded-xl px-4 py-3.5">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-[#E8F1EC] dark:bg-[#143024] text-[#0F5132] dark:text-[#57C28D] flex items-center justify-center font-display font-bold text-sm shrink-0">
-                    G
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-[#141517] dark:text-[#F2F3F5]">Google Pay</p>
-                    <p className="text-xs text-[#6C7078] dark:text-[#8E94A0]">Only accepted payment method for ₹50 fee</p>
-                  </div>
-                </div>
-                <span className="text-xs font-semibold text-[#0F5132] dark:text-[#57C28D]">Selected</span>
-              </div>
-
+            {/* Transaction Reference Input */}
+            <div className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">
-                  Google Pay UPI ID
+                  Google Pay UTR / Transaction ID (or Payer UPI ID)
                 </label>
                 <input
                   type="text"
                   value={gpayId}
                   onChange={(e) => setGpayId(e.target.value)}
-                  placeholder="name@okaxis"
+                  placeholder="e.g. 436512345678 or name@okaxis"
                   required
-                  className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#171A1F] rounded-lg text-[#141517] dark:text-[#F2F3F5] font-mono"
+                  className="w-full px-3 py-2.5 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#0F1114] rounded-lg text-[#141517] dark:text-[#F2F3F5] font-mono"
                 />
                 <p className="mt-1 text-xs text-[#6C7078] dark:text-[#8E94A0]">
-                  Supports @okaxis, @okicici, @oksbi, and @okhdfcbank handles.
+                  Saved on your ₹50 listing receipt so the admin can verify your payment.
                 </p>
               </div>
 
-              <p className="flex items-center gap-2 text-xs text-[#0F5132] dark:text-[#57C28D] font-medium pt-1">
+              <p className="flex items-center gap-2 text-xs text-[#8A5300] dark:text-[#F5B94C] font-medium pt-0.5">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                Your car listing goes live on Browse Cars immediately after ₹50 payment.
+                After you submit, your listing enters Pending Review and goes live only when the admin approves it.
               </p>
 
               <p className="flex items-center gap-2 text-xs text-[#6C7078] dark:text-[#8E94A0]">
                 <ShieldCheck className="w-4 h-4 text-[#0F5132] dark:text-[#57C28D] shrink-0" />
-                Demo Google Pay simulation: no real money is charged, and a ₹50 receipt is saved to your dashboard history.
+                Flat ₹50 listing fee — ₹0 commission on the final car sale.
               </p>
             </div>
 
@@ -680,7 +706,7 @@ export function PostCarModal({
                 className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-white bg-[#0F5132] rounded-lg hover:bg-[#0B3D25] dark:bg-[#177245] dark:hover:bg-[#1D8753] transition-colors cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                Pay ₹50 with Google Pay
+                Submit Payment Proof
               </button>
             </div>
           </form>

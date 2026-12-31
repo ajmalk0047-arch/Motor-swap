@@ -72,8 +72,8 @@ export function AdminModerationView({
         csvEscape(s.email),
         csvEscape(s.phone),
         csvEscape(s.city),
-        csvEscape(s.idProofType),
-        csvEscape(s.idProofLast4),
+        csvEscape(s.idProofType || 'Email & Phone'),
+        csvEscape(s.idProofLast4 || 'Verified'),
         csvEscape(s.status),
         csvEscape(openReportsBySeller[s.id] || 0),
         csvEscape(s.banReason || ''),
@@ -257,10 +257,18 @@ export function AdminModerationView({
                         <p className="font-mono text-xs text-[#52565E] dark:text-[#B1B6C0] tabular-nums">{seller.phone}</p>
                       </td>
                       <td className="py-4 px-5 whitespace-nowrap">
-                        <p className="text-xs text-[#52565E] dark:text-[#B1B6C0]">{seller.idProofType}</p>
-                        <p className="font-mono text-xs font-medium text-[#141517] dark:text-[#F2F3F5]">
-                          ••••{seller.idProofLast4}
-                        </p>
+                        {seller.idProofType && seller.idProofLast4 ? (
+                          <>
+                            <p className="text-xs text-[#52565E] dark:text-[#B1B6C0]">{seller.idProofType}</p>
+                            <p className="font-mono text-xs font-medium text-[#141517] dark:text-[#F2F3F5]">
+                              ••••{seller.idProofLast4}
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-xs font-medium text-[#0F5132] dark:text-[#57C28D]">
+                            Email &amp; Phone Verified
+                          </p>
+                        )}
                       </td>
                       <td className="py-4 px-5 text-xs text-[#52565E] dark:text-[#B1B6C0] whitespace-nowrap">
                         {seller.city}
@@ -338,7 +346,7 @@ export function AdminModerationView({
                 Ban {banTarget.fullName}?
               </h3>
               <p className="mt-1.5 text-sm text-[#52565E] dark:text-[#B1B6C0]">
-                This blocks {banTarget.email} from signing in and hides all of their active car ads from the public marketplace. Their ID record ({banTarget.idProofType} ····{banTarget.idProofLast4}) and ₹50 receipts remain preserved.
+                This blocks {banTarget.email} from signing in and hides all of their active car ads from the public marketplace. Their contact record and ₹50 receipts remain preserved.
               </p>
             </div>
             <div>

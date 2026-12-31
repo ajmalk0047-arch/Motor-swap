@@ -5,6 +5,7 @@ import {
   AppView,
   CarListing,
   ListingStatus,
+  PaymentConfig,
   PaymentMethod,
   PaymentRecord,
   ScamReport,
@@ -19,6 +20,7 @@ import { MarketplaceView } from './components/MarketplaceView';
 import { CarsPage } from './components/CarsPage';
 import { SellerDashboard } from './components/SellerDashboard';
 import { SellerAuthView } from './components/SellerAuthView';
+import { AdminPortal } from './components/AdminPortal';
 import { CarDetailModal } from './components/CarDetailModal';
 import { PostCarModal } from './components/PostCarModal';
 import { FeeCheckoutModal } from './components/FeeCheckoutModal';
@@ -29,6 +31,7 @@ function getViewFromHash(): AppView {
   if (hash === 'cars') return 'cars';
   if (hash === 'dashboard') return 'dashboard';
   if (hash === 'seller-login') return 'seller_login';
+  if (hash === 'admin') return 'admin_portal';
   return 'home';
 }
 
@@ -40,6 +43,8 @@ function getHashForView(view: AppView): string {
       return '#/dashboard';
     case 'seller_login':
       return '#/seller-login';
+    case 'admin_portal':
+      return '#/admin';
     case 'home':
     default:
       return '#/';
@@ -57,7 +62,7 @@ export default function App() {
   });
   const [activeView, setActiveView] = useState<AppView>(() => {
     const initial = getViewFromHash();
-    if (initial === 'dashboard') {
+    if (initial === 'dashboard' || initial === 'admin_portal') {
       const saved = loadAppState();
       const seller = saved.sellers.find((s) => s.id === saved.currentSellerId);
       if (!seller || seller.status === 'banned') return 'seller_login';
@@ -96,8 +101,8 @@ export default function App() {
   useEffect(() => {
     const onHashChange = () => {
       const next = getViewFromHash();
-      if (next === 'dashboard' && !data.currentSellerId) {
-        setAuthRedirectNotice('Sign in to your seller account to access your dashboard.');
+      if ((next === 'dashboard' || next === 'admin_portal') && !data.currentSellerId) {
+        setAuthRedirectNotice('Sign in through Seller Sign In to access your account.');
         setActiveView('seller_login');
         return;
       }
@@ -126,14 +131,16 @@ export default function App() {
     const bannedSellerIds = new Set(
       data.sellers.filter((s) => s.status === 'banned').map((s) => s.id)
     );
-    return data.listings.filter((car) => car.feePaid && !bannedSellerIds.has(car.sellerId));
+    return data.listings.filter(
+      (car) => car.feePaid && car.status === 'active' && !bannedSellerIds.has(car.sellerId)
+    );
   }, [data.listings, data.sellers]);
 
   const showToast = (msg: string) => setToastMessage(msg);
 
   const handleNavigate = (view: AppView, sectionId?: string) => {
-    if (view === 'dashboard' && !currentSeller) {
-      setAuthRedirectNotice('Sign in to your seller account to access your dashboard.');
+    if ((view === 'dashboard' || view === 'admin_portal') && !currentSeller) {
+      setAuthRedirectNotice('Sign in through Seller Sign In to access your account.');
       setOpenSellAfterLogin(false);
       setActiveView('seller_login');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -161,6 +168,14 @@ export default function App() {
       setIsPostModalOpen(true);
     }
     showToast(`Signed in as ${seller.fullName}.`);
+  };
+
+  const handleAdminAuthenticated = (account: SellerAccount) => {
+    setData((prev) => ({ ...prev, currentSellerId: account.id }));
+    setAuthRedirectNotice(null);
+    setActiveView('admin_portal');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast(`Signed in to Admin Portal as ${account.fullName}.`);
   };
 
   const handleRegisterSeller = (newSeller: SellerAccount) => {
@@ -230,8 +245,10 @@ export default function App() {
   ) => {
     if (!currentSeller) return;
     const cleanRef = options.paymentReference.trim();
-    if (!/^[^\s@]+@[^\s@]+$/.test(cleanRef)) {
-      showToast('A valid ₹50 Google Pay UPI payment is required before posting.');
+    const isUpi = /^[^\s@]+@[^\s@]+$/.test(cleanRef);
+    const isUtr = /^[A-Za-z0-9-]{8,30}$/.test(cleanRef);
+    if (!isUpi && !isUtr) {
+      showToast('A valid ₹50 Google Pay UTR or UPI reference is required before posting.');
       return;
     }
 
@@ -239,7 +256,7 @@ export default function App() {
     const carId = generateId('car');
     const title = [payload.make, payload.model, payload.variant].filter(Boolean).join(' ').trim();
     const receiptId = generateReceiptId();
-    const status: ListingStatus = 'active';
+    const status: ListingStatus = 'pending_review';
 
     const newCar: CarListing = {
       ...payload,
@@ -266,7 +283,7 @@ export default function App() {
       reference: cleanRef,
       status: 'paid',
       paidAt: now,
-      note: 'Flat listing charge — live on marketplace',
+      note: 'Flat listing charge — pending admin approval',
     };
 
     setData((prev) => ({
@@ -280,7 +297,7 @@ export default function App() {
     setActiveView('dashboard');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setActiveReceipt(newPayment);
-    showToast('₹50 paid. Your car ad is now live on Browse Cars!');
+    showToast('Payment proof submitted! Your car is in Pending Review until approved by the admin.');
   };
 
   const handleSaveEdit = (
@@ -322,13 +339,15 @@ export default function App() {
     publishNow: boolean
   ) => {
     const cleanRef = reference.trim();
-    if (!/^[^\s@]+@[^\s@]+$/.test(cleanRef)) {
-      showToast('A valid ₹50 Google Pay UPI payment is required.');
+    const isUpi = /^[^\s@]+@[^\s@]+$/.test(cleanRef);
+    const isUtr = /^[A-Za-z0-9-]{8,30}$/.test(cleanRef);
+    if (!isUpi && !isUtr) {
+      showToast('A valid ₹50 Google Pay UTR or UPI reference is required.');
       return;
     }
     const now = new Date().toISOString();
     const receiptId = generateReceiptId();
-    const nextStatus: ListingStatus = 'active';
+    const nextStatus: ListingStatus = 'pending_review';
 
     const newPayment: PaymentRecord = {
       id: generateId('pay'),
@@ -342,7 +361,7 @@ export default function App() {
       reference: cleanRef,
       status: 'paid',
       paidAt: now,
-      note: 'Flat listing charge — live on marketplace',
+      note: 'Flat listing charge — pending admin approval',
     };
 
     setData((prev) => ({
@@ -357,7 +376,7 @@ export default function App() {
 
     setCheckoutCar(null);
     setActiveReceipt(newPayment);
-    showToast('₹50 paid! Your car ad is now live on Browse Cars.');
+    showToast('Payment proof submitted! Your car is in Pending Review until approved by the admin.');
   };
 
   const handleUpdateStatus = (carId: string, status: ListingStatus) => {
@@ -366,6 +385,10 @@ export default function App() {
     if ((status === 'active' || status === 'pending_review') && !target.feePaid) {
       setCheckoutCar(target);
       showToast('Please pay the ₹50 listing fee before publishing this car.');
+      return;
+    }
+    if (status === 'active' && target.status === 'pending_review' && currentSeller?.role !== 'admin') {
+      showToast('Only the admin can approve a pending listing after verifying the ₹50 payment.');
       return;
     }
 
@@ -378,7 +401,7 @@ export default function App() {
     }));
     showToast(
       status === 'active'
-        ? 'Listing is now live on the marketplace.'
+        ? 'Listing approved and now live on Browse Cars.'
         : status === 'sold'
           ? 'Listing marked as sold.'
           : 'Listing status updated.'
@@ -449,6 +472,7 @@ export default function App() {
   };
 
   const handleBanSeller = (sellerId: string, reason: string) => {
+    if (currentSeller?.role !== 'admin') return;
     const now = new Date().toISOString();
     setData((prev) => ({
       ...prev,
@@ -463,6 +487,7 @@ export default function App() {
   };
 
   const handleRestoreSeller = (sellerId: string) => {
+    if (currentSeller?.role !== 'admin') return;
     setData((prev) => ({
       ...prev,
       sellers: prev.sellers.map((s) =>
@@ -475,11 +500,83 @@ export default function App() {
   };
 
   const handleUpdateReportStatus = (reportId: string, status: ScamReport['status']) => {
+    if (currentSeller?.role !== 'admin') return;
     setData((prev) => ({
       ...prev,
       reports: prev.reports.map((r) => (r.id === reportId ? { ...r, status } : r)),
     }));
     showToast('Report status updated.');
+  };
+
+  const handleRejectListing = (carId: string) => {
+    if (currentSeller?.role !== 'admin') return;
+    const now = new Date().toISOString();
+    setData((prev) => ({
+      ...prev,
+      listings: prev.listings.map((item) =>
+        item.id === carId
+          ? { ...item, status: 'pending_payment' as ListingStatus, feePaid: false, updatedAt: now }
+          : item
+      ),
+    }));
+    showToast('Listing removed from display and sent back for valid ₹50 payment proof.');
+  };
+
+  const handleCreateAdmin = (account: SellerAccount) => {
+    if (currentSeller?.role !== 'admin') return;
+    setData((prev) => ({
+      ...prev,
+      sellers: [account, ...prev.sellers],
+    }));
+    showToast(`Administrator ${account.fullName} added.`);
+  };
+
+  const handlePromoteToAdmin = (sellerId: string) => {
+    if (currentSeller?.role !== 'admin') return;
+    setData((prev) => ({
+      ...prev,
+      sellers: prev.sellers.map((s) => (s.id === sellerId ? { ...s, role: 'admin' } : s)),
+    }));
+    showToast('Member promoted to administrator.');
+  };
+
+  const handleDemoteAdmin = (sellerId: string) => {
+    if (currentSeller?.role !== 'admin') return;
+    const target = data.sellers.find((s) => s.id === sellerId);
+    if (!target) return;
+    if (target.email.toLowerCase() === 'ajmalk0047@gmail.com' || target.id === currentSeller.id) {
+      showToast('The primary owner and your current session cannot be demoted.');
+      return;
+    }
+    setData((prev) => ({
+      ...prev,
+      sellers: prev.sellers.map((s) => (s.id === sellerId ? { ...s, role: 'seller' } : s)),
+    }));
+    showToast('Administrator privileges removed.');
+  };
+
+  const handleChangePassword = (passwordSalt: string, passwordHash: string) => {
+    if (!currentSeller) return;
+    setData((prev) => ({
+      ...prev,
+      sellers: prev.sellers.map((s) =>
+        s.id === currentSeller.id ? { ...s, passwordSalt, passwordHash } : s
+      ),
+    }));
+    showToast('Password updated successfully.');
+  };
+
+  const handleSavePaymentConfig = (next: PaymentConfig) => {
+    if (currentSeller?.role !== 'admin') return;
+    setData((prev) => ({
+      ...prev,
+      paymentConfig: next,
+    }));
+    showToast(
+      next.upiId || next.qrImageUrl
+        ? 'Google Pay QR settings updated.'
+        : 'Google Pay QR settings cleared.'
+    );
   };
 
   const receiptSellerName = useMemo(() => {
@@ -526,6 +623,33 @@ export default function App() {
           />
         )}
 
+        {activeView === 'admin_portal' && (
+          <AdminPortal
+            currentSeller={currentSeller}
+            sellers={data.sellers}
+            listings={data.listings}
+            payments={data.payments}
+            reports={data.reports}
+            paymentConfig={data.paymentConfig}
+            onAdminAuthenticated={handleAdminAuthenticated}
+            onCreateAdmin={handleCreateAdmin}
+            onPromoteToAdmin={handlePromoteToAdmin}
+            onDemoteAdmin={handleDemoteAdmin}
+            onApproveListing={(carId) => handleUpdateStatus(carId, 'active')}
+            onRejectListing={handleRejectListing}
+            onBanSeller={handleBanSeller}
+            onRestoreSeller={handleRestoreSeller}
+            onUpdateReportStatus={handleUpdateReportStatus}
+            onSavePaymentConfig={handleSavePaymentConfig}
+            onChangePassword={handleChangePassword}
+            onViewReceipt={(payment) => setActiveReceipt(payment)}
+            onViewCarDetails={handleSelectCar}
+            onOpenSellerDashboard={() => handleNavigate('dashboard')}
+            onOpenSellerLogin={() => handleNavigate('seller_login')}
+            onSignOut={handleSignOut}
+          />
+        )}
+
         {activeView === 'dashboard' && currentSeller && (
           <SellerDashboard
             currentSeller={currentSeller}
@@ -534,6 +658,10 @@ export default function App() {
             listings={data.listings}
             payments={data.payments}
             inquiries={data.inquiries}
+            paymentConfig={data.paymentConfig}
+            onSavePaymentConfig={handleSavePaymentConfig}
+            onChangePassword={handleChangePassword}
+            onOpenAdminPortal={() => handleNavigate('admin_portal')}
             onSignOut={handleSignOut}
             onOpenSellModal={handleOpenCreateModal}
             onEditCar={handleOpenEditModal}
@@ -564,6 +692,7 @@ export default function App() {
       {isPostModalOpen && currentSeller && (
         <PostCarModal
           currentSeller={currentSeller}
+          paymentConfig={data.paymentConfig}
           editingCar={editingCar}
           onClose={() => {
             setIsPostModalOpen(false);
@@ -577,6 +706,7 @@ export default function App() {
       {checkoutCar && (
         <FeeCheckoutModal
           car={checkoutCar}
+          paymentConfig={data.paymentConfig}
           onClose={() => setCheckoutCar(null)}
           onConfirmPayment={handleConfirmPendingPayment}
         />

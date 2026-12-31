@@ -26,16 +26,12 @@ export function Header({
     onNavigate(view, sectionId);
   };
 
-  const sellerNavLabel = currentSeller
-    ? currentSeller.role === 'admin'
-      ? 'Admin Dashboard'
-      : 'Seller Dashboard'
-    : 'Seller Login';
+  const sellerNavLabel = currentSeller ? 'Seller Dashboard' : 'Seller Sign In';
   const sellerNavTarget: AppView = currentSeller ? 'dashboard' : 'seller_login';
 
   return (
     <header className="sticky top-0 z-40 bg-[#F7F7F5]/95 dark:bg-[#0F1114]/95 backdrop-blur-sm border-b border-[#E3E2DD] dark:border-[#2A2F37]">
-      <div className="max-w-[1200px] mx-auto px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-[1200px] mx-auto px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
         {/* Zone 1: Brand logo & wordmark */}
         <button
           type="button"
@@ -74,7 +70,7 @@ export function Header({
             type="button"
             onClick={() => handleNavClick(sellerNavTarget)}
             className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-              activeView === 'dashboard' || activeView === 'seller_login'
+              activeView === 'dashboard' || activeView === 'seller_login' || activeView === 'admin_portal'
                 ? 'border-[#141517] text-[#141517] dark:border-[#F2F3F5] dark:text-[#F2F3F5]'
                 : 'border-transparent hover:text-[#141517] hover:border-[#C9C7C0] dark:hover:text-[#F2F3F5] dark:hover:border-[#3E4550]'
             }`}
@@ -117,7 +113,7 @@ export function Header({
       </div>
 
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#171A1F] px-6 py-4 space-y-2">
+        <div className="md:hidden border-t border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#171A1F] px-6 py-4 space-y-1.5">
           <button
             type="button"
             onClick={() => handleNavClick('cars')}

@@ -1,6 +1,6 @@
 import { useState, FormEvent } from 'react';
-import { ShieldCheck, Lock, UserPlus, AlertCircle } from 'lucide-react';
-import { IdProofType, SellerAccount } from '../types';
+import { ShieldCheck, Lock, UserPlus, AlertCircle, MailCheck, CheckCircle2 } from 'lucide-react';
+import { SellerAccount } from '../types';
 import { INDIAN_CITIES, generateId } from '../lib/format';
 import { generateSalt, hashPassword, verifySellerPassword } from '../lib/auth';
 
@@ -25,13 +25,14 @@ export function SellerAuthView({
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
-  // Registration form state
+  // Registration form state (email verification + phone number only — no ID proof needed)
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [city, setCity] = useState('Bengaluru');
-  const [idProofType, setIdProofType] = useState<IdProofType>('PAN Card');
-  const [idProofLast4, setIdProofLast4] = useState('');
+  const [sentCode, setSentCode] = useState<string | null>(null);
+  const [enteredCode, setEnteredCode] = useState('');
+  const [emailVerified, setEmailVerified] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [agreeTerms, setAgreeTerms] = useState(false);
@@ -68,22 +69,52 @@ export function SellerAuthView({
     }
   };
 
-  const handleRegister = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSendVerificationCode = () => {
     setError('');
-
     const normalizedEmail = email.trim().toLowerCase();
-    if (!fullName.trim() || !normalizedEmail || !phone.trim()) {
-      setError('Please enter your full name, email, and phone number.');
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError('Please enter a valid email address before requesting a verification code.');
       return;
     }
     if (sellers.some((s) => s.email.toLowerCase() === normalizedEmail)) {
       setError('An account with this email already exists. Please sign in instead.');
       return;
     }
-    const cleanLast4 = idProofLast4.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-    if (cleanLast4.length !== 4) {
-      setError('Please enter the last 4 characters of your ID proof for seller verification.');
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    setSentCode(code);
+    setEnteredCode('');
+    setEmailVerified(false);
+  };
+
+  const handleVerifyCode = () => {
+    setError('');
+    if (!sentCode) return;
+    if (enteredCode.trim() !== sentCode) {
+      setError('That verification code does not match. Please double-check and try again.');
+      return;
+    }
+    setEmailVerified(true);
+  };
+
+  const handleRegister = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!fullName.trim() || !normalizedEmail || !phone.trim()) {
+      setError('Please enter your full name, email address, and phone number.');
+      return;
+    }
+    if (phone.replace(/\D/g, '').length < 10) {
+      setError('Please enter a valid 10-digit phone number.');
+      return;
+    }
+    if (sellers.some((s) => s.email.toLowerCase() === normalizedEmail)) {
+      setError('An account with this email already exists. Please sign in instead.');
+      return;
+    }
+    if (!emailVerified) {
+      setError('Please verify your email address using the 6-digit code before creating your account.');
       return;
     }
     if (password.length < 6) {
@@ -109,8 +140,7 @@ export function SellerAuthView({
         email: normalizedEmail,
         phone: phone.trim(),
         city,
-        idProofType,
-        idProofLast4: cleanLast4,
+        emailVerified: true,
         passwordSalt: salt,
         passwordHash: hashed,
         role: 'seller',
@@ -123,13 +153,6 @@ export function SellerAuthView({
     }
   };
 
-  const fillDemo = (demoEmail: string, demoPassword: string) => {
-    setMode('login');
-    setLoginEmail(demoEmail);
-    setLoginPassword(demoPassword);
-    setError('');
-  };
-
   return (
     <div className="max-w-[1040px] mx-auto px-6 lg:px-8 py-12 lg:py-16">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
@@ -138,65 +161,40 @@ export function SellerAuthView({
           <div>
             <p className="text-xs font-medium text-[#0F5132] dark:text-[#57C28D]">Separate seller access</p>
             <h1 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#141517] dark:text-[#F2F3F5] text-balance">
-              Verified seller accounts protect every buyer.
+              Simple email &amp; phone verified seller accounts.
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-[#52565E] dark:text-[#B1B6C0]">
-              Every person who posts a car for ₹50 signs in through their own account with verified contact details and an ID proof reference. If a listing is reported as a scam, the account can be traced and suspended immediately.
+              Register in seconds with just your verified email and phone number — no ID proof upload needed. Every car listing stays linked to your account for buyer trust.
             </p>
           </div>
 
           <div className="pt-5 border-t border-[#E3E2DD] dark:border-[#2A2F37] space-y-4">
             <div className="flex items-start gap-3">
-              <ShieldCheck className="w-5 h-5 text-[#0F5132] dark:text-[#57C28D] shrink-0 mt-0.5" />
+              <MailCheck className="w-5 h-5 text-[#0F5132] dark:text-[#57C28D] shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm font-semibold text-[#141517] dark:text-[#F2F3F5]">Accountability on every ad</p>
+                <p className="text-sm font-semibold text-[#141517] dark:text-[#F2F3F5]">Email &amp; phone verification</p>
                 <p className="text-xs text-[#52565E] dark:text-[#B1B6C0] mt-0.5">
-                  Each listing stays linked to the seller&apos;s email, phone number, city, and ID reference (kept private from public browse pages).
+                  No government ID required. Just confirm your email code and phone number to start listing cars for ₹50.
                 </p>
               </div>
             </div>
             <div className="flex items-start gap-3">
               <Lock className="w-5 h-5 text-[#0F5132] dark:text-[#57C28D] shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm font-semibold text-[#141517] dark:text-[#F2F3F5]">Instant scam suspension</p>
+                <p className="text-sm font-semibold text-[#141517] dark:text-[#F2F3F5]">Admin review before going live</p>
                 <p className="text-xs text-[#52565E] dark:text-[#B1B6C0] mt-0.5">
-                  Admins can review buyer scam reports, suspend offending sellers, and hide all their active ads with one click.
+                  After submitting car details and paying ₹50 via Google Pay QR, listings are approved by the admin before appearing to buyers.
                 </p>
               </div>
             </div>
-          </div>
-
-          {/* Demo Accounts Quick Fill */}
-          <div className="pt-5 border-t border-[#E3E2DD] dark:border-[#2A2F37] space-y-2.5">
-            <p className="text-xs font-semibold text-[#141517] dark:text-[#F2F3F5]">Preview Demo Accounts</p>
-            <p className="text-xs text-[#6C7078] dark:text-[#8E94A0]">
-              Click any account below to autofill sign-in credentials for testing.
-            </p>
-            <div className="space-y-2 pt-1">
-              <button
-                type="button"
-                onClick={() => fillDemo('ajmalk0047@gmail.com', 'Seller@123')}
-                className="w-full text-left px-3.5 py-2.5 rounded-lg border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#171A1F] hover:bg-[#EFEEEA] dark:hover:bg-[#262B33] transition-colors cursor-pointer"
-              >
-                <p className="text-xs font-semibold text-[#141517] dark:text-[#F2F3F5]">Seller · Ajmal K</p>
-                <p className="font-mono text-xs text-[#52565E] dark:text-[#B1B6C0]">ajmalk0047@gmail.com / Seller@123</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo('meera@motorswap.demo', 'Seller@123')}
-                className="w-full text-left px-3.5 py-2.5 rounded-lg border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#171A1F] hover:bg-[#EFEEEA] dark:hover:bg-[#262B33] transition-colors cursor-pointer"
-              >
-                <p className="text-xs font-semibold text-[#141517] dark:text-[#F2F3F5]">Seller · Meera Nair (flagged demo)</p>
-                <p className="font-mono text-xs text-[#52565E] dark:text-[#B1B6C0]">meera@motorswap.demo / Seller@123</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo('admin@motorswap.demo', 'Admin@123')}
-                className="w-full text-left px-3.5 py-2.5 rounded-lg border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#171A1F] hover:bg-[#E8F1EC] dark:hover:bg-[#183A2B] transition-colors cursor-pointer"
-              >
-                <p className="text-xs font-semibold text-[#0F5132] dark:text-[#57C28D]">Admin · Trust &amp; Safety Panel</p>
-                <p className="font-mono text-xs text-[#52565E] dark:text-[#B1B6C0]">admin@motorswap.demo / Admin@123</p>
-              </button>
+            <div className="flex items-start gap-3">
+              <ShieldCheck className="w-5 h-5 text-[#0F5132] dark:text-[#57C28D] shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold text-[#141517] dark:text-[#F2F3F5]">Buyer protection</p>
+                <p className="text-xs text-[#52565E] dark:text-[#B1B6C0] mt-0.5">
+                  Admins can review scam reports, suspend offending accounts, and hide flagged ads instantly.
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -219,7 +217,9 @@ export function SellerAuthView({
                 setError('');
               }}
               className={`py-2 text-sm font-medium rounded-md transition-colors cursor-pointer ${
-                mode === 'login' ? 'bg-[#FFFFFF] dark:bg-[#171A1F] text-[#141517] dark:text-[#F2F3F5] shadow-xs' : 'text-[#52565E] dark:text-[#B1B6C0] hover:text-[#141517] dark:hover:text-[#F2F3F5]'
+                mode === 'login'
+                  ? 'bg-[#FFFFFF] dark:bg-[#171A1F] text-[#141517] dark:text-[#F2F3F5] shadow-xs'
+                  : 'text-[#52565E] dark:text-[#B1B6C0] hover:text-[#141517] dark:hover:text-[#F2F3F5]'
               }`}
             >
               Seller Sign In
@@ -233,7 +233,9 @@ export function SellerAuthView({
                 setError('');
               }}
               className={`py-2 text-sm font-medium rounded-md transition-colors cursor-pointer ${
-                mode === 'register' ? 'bg-[#FFFFFF] dark:bg-[#171A1F] text-[#141517] dark:text-[#F2F3F5] shadow-xs' : 'text-[#52565E] dark:text-[#B1B6C0] hover:text-[#141517] dark:hover:text-[#F2F3F5]'
+                mode === 'register'
+                  ? 'bg-[#FFFFFF] dark:bg-[#171A1F] text-[#141517] dark:text-[#F2F3F5] shadow-xs'
+                  : 'text-[#52565E] dark:text-[#B1B6C0] hover:text-[#141517] dark:hover:text-[#F2F3F5]'
               }`}
             >
               Register as Seller
@@ -243,7 +245,9 @@ export function SellerAuthView({
           {mode === 'login' ? (
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">Email Address</label>
+                <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">
+                  Email Address
+                </label>
                 <input
                   type="email"
                   value={loginEmail}
@@ -251,11 +255,13 @@ export function SellerAuthView({
                   placeholder="seller@example.com"
                   required
                   autoComplete="email"
-                  className="w-full px-3.5 py-2.5 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#0F1114] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">Password</label>
+                <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">
+                  Password
+                </label>
                 <input
                   type="password"
                   value={loginPassword}
@@ -263,7 +269,7 @@ export function SellerAuthView({
                   placeholder="Enter your password"
                   required
                   autoComplete="current-password"
-                  className="w-full px-3.5 py-2.5 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
+                  className="w-full px-3.5 py-2.5 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#0F1114] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
                 />
               </div>
 
@@ -291,9 +297,9 @@ export function SellerAuthView({
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Legal name"
+                    placeholder="Your name"
                     required
-                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
+                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#0F1114] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
                   />
                 </div>
                 <div>
@@ -304,7 +310,7 @@ export function SellerAuthView({
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98XXX XXXXX"
                     required
-                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
+                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#0F1114] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
                   />
                 </div>
               </div>
@@ -312,21 +318,37 @@ export function SellerAuthView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">Email Address *</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    required
-                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
-                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setEmailVerified(false);
+                        setSentCode(null);
+                      }}
+                      placeholder="you@example.com"
+                      required
+                      disabled={emailVerified}
+                      className="flex-1 min-w-0 px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#0F1114] rounded-lg text-[#141517] dark:text-[#F2F3F5] disabled:opacity-70"
+                    />
+                    {!emailVerified && (
+                      <button
+                        type="button"
+                        onClick={handleSendVerificationCode}
+                        className="px-3 py-2 text-xs font-semibold text-[#0F5132] dark:text-[#57C28D] border border-[#0F5132]/30 dark:border-[#57C28D]/30 rounded-lg hover:bg-[#E8F1EC] dark:hover:bg-[#143024] whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {sentCode ? 'Resend' : 'Send Code'}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">City</label>
                   <select
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg bg-[#FFFFFF] dark:bg-[#171A1F] text-[#141517] dark:text-[#F2F3F5]"
+                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#0F1114] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
                   >
                     {INDIAN_CITIES.map((c) => (
                       <option key={c} value={c}>{c}</option>
@@ -335,38 +357,40 @@ export function SellerAuthView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">ID Proof Type *</label>
-                  <select
-                    value={idProofType}
-                    onChange={(e) => setIdProofType(e.target.value as IdProofType)}
-                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg bg-[#FFFFFF] dark:bg-[#171A1F] text-[#141517] dark:text-[#F2F3F5]"
-                  >
-                    <option value="PAN Card">PAN Card</option>
-                    <option value="Driving Licence">Driving Licence</option>
-                    <option value="Voter ID">Voter ID</option>
-                    <option value="Passport">Passport</option>
-                  </select>
+              {sentCode && !emailVerified && (
+                <div className="rounded-lg border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#F7F7F5] dark:bg-[#0F1114] p-3.5 space-y-2.5">
+                  <p className="text-xs text-[#52565E] dark:text-[#B1B6C0]">
+                    Verification code generated (local preview — no mail server attached):{' '}
+                    <span className="font-mono font-bold text-[#0F5132] dark:text-[#57C28D] tracking-widest">
+                      {sentCode}
+                    </span>
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={enteredCode}
+                      onChange={(e) => setEnteredCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="Enter 6-digit code"
+                      className="flex-1 px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#171A1F] rounded-lg font-mono tracking-widest text-[#141517] dark:text-[#F2F3F5]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyCode}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-[#0F5132] rounded-lg hover:bg-[#0B3D25] dark:bg-[#177245] dark:hover:bg-[#1D8753] cursor-pointer whitespace-nowrap"
+                    >
+                      Verify Email
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#52565E] dark:text-[#B1B6C0] mb-1">
-                    Last 4 Characters of ID *
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={4}
-                    value={idProofLast4}
-                    onChange={(e) => setIdProofLast4(e.target.value.toUpperCase())}
-                    placeholder="e.g. 482K"
-                    required
-                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5] font-mono uppercase"
-                  />
-                </div>
-              </div>
-              <p className="text-xs text-[#6C7078] dark:text-[#8E94A0] -mt-2">
-                Only the last 4 characters are stored for seller accountability. Do not enter your full government ID number in this demo preview.
-              </p>
+              )}
+
+              {emailVerified && (
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F5132] dark:text-[#57C28D]">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Email verified successfully
+                </p>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -377,7 +401,7 @@ export function SellerAuthView({
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Min. 6 characters"
                     required
-                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
+                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#0F1114] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
                   />
                 </div>
                 <div>
@@ -388,7 +412,7 @@ export function SellerAuthView({
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
                     required
-                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
+                    className="w-full px-3 py-2 text-sm border border-[#E3E2DD] dark:border-[#2A2F37] bg-[#FFFFFF] dark:bg-[#0F1114] rounded-lg text-[#141517] dark:text-[#F2F3F5]"
                   />
                 </div>
               </div>
@@ -418,12 +442,12 @@ export function SellerAuthView({
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-[#0F5132] rounded-lg hover:bg-[#0B3D25] dark:bg-[#177245] dark:hover:bg-[#1D8753] disabled:opacity-60 transition-colors cursor-pointer"
               >
                 <UserPlus className="w-4 h-4" />
-                {submitting ? 'Creating account...' : 'Create Verified Seller Account'}
+                {submitting ? 'Creating account...' : 'Create Seller Account'}
               </button>
             </form>
           )}
 
-          <div className="mt-6 pt-5 border-t border-[#E3E2DD] dark:border-[#2A2F37] flex items-center justify-between text-xs text-[#6C7078] dark:text-[#8E94A0]">
+          <div className="mt-6 pt-5 border-t border-[#E3E2DD] dark:border-[#2A2F37] flex flex-wrap items-center justify-between gap-2 text-xs text-[#6C7078] dark:text-[#8E94A0]">
             <span>Passwords are stored salted and hashed locally.</span>
             <button
               type="button"

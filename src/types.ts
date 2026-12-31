@@ -10,7 +10,7 @@ export type PaymentMethod = 'Google Pay';
 
 export type FeeStatus = 'paid' | 'pending' | 'refunded';
 
-export type AppView = 'home' | 'cars' | 'dashboard' | 'seller_login';
+export type AppView = 'home' | 'cars' | 'dashboard' | 'seller_login' | 'admin_portal';
 
 export type SellerRole = 'seller' | 'admin';
 
@@ -31,8 +31,9 @@ export interface SellerAccount {
   email: string;
   phone: string;
   city: string;
-  idProofType: IdProofType;
-  idProofLast4: string;
+  idProofType?: IdProofType;
+  idProofLast4?: string;
+  emailVerified?: boolean;
   passwordSalt: string;
   passwordHash: string;
   role: SellerRole;
@@ -112,11 +113,19 @@ export interface BuyerInquiry {
   resolved: boolean;
 }
 
+export interface PaymentConfig {
+  upiId: string;
+  payeeName: string;
+  qrImageUrl?: string;
+  updatedAt?: string;
+}
+
 export interface AppDataState {
   listings: CarListing[];
   payments: PaymentRecord[];
   inquiries: BuyerInquiry[];
   sellers: SellerAccount[];
   reports: ScamReport[];
+  paymentConfig: PaymentConfig;
   currentSellerId: string | null;
 }
